@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 dcp.py — Dark Channel Prior dehazing (classical baseline).
 

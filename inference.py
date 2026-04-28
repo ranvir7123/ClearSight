@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 inference.py — YOLOv8 model loading and single-frame object detection.
 

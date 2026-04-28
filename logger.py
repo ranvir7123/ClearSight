@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 logger.py — Centralised logging setup for the ClearSight pipeline.
 

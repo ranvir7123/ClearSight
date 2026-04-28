@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 main.py — ClearSight pipeline entry point.
 

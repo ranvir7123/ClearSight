@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 utils.py — Frame manipulation, overlay drawing, and display composition.
 

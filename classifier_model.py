@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 classifier_model.py — Tiny CNN architecture for 6-class hazard classification.
 

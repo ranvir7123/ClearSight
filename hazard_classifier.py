@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 hazard_classifier.py — Hybrid hazard classification: rule-based fast path + CNN.
 

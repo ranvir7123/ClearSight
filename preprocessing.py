@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 preprocessing.py — AOD-Net model definition and single-frame dehaze inference.
 

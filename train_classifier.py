@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 train_classifier.py — Training script for the 6-class hazard CNN.
 

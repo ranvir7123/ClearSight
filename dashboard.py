@@ -11,6 +11,8 @@ The Dashboard.render() method returns a BGR numpy array that can be shown
 in a second cv2.imshow() window alongside the main pipeline window.
 """
 
+from __future__ import annotations
+from typing import Optional
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")   # Must be set before importing pyplot
@@ -63,7 +65,7 @@ class Dashboard:
 
         self._fig = plt.figure(figsize=fig_size, facecolor="#1e1e2e")
         self._canvas = FigureCanvasAgg(self._fig)
-        self._last_frame: np.ndarray | None = None
+        self._last_frame: Optional[np.ndarray] = None
 
     # ------------------------------------------------------------------
     def update(
@@ -188,7 +190,7 @@ class Dashboard:
         return bgr
 
     # ------------------------------------------------------------------
-    def get_last_frame(self) -> np.ndarray | None:
+    def get_last_frame(self) -> Optional[np.ndarray]:
         """Return the most recently rendered dashboard frame without redrawing.
 
         Returns:

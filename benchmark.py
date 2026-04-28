@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 benchmark.py — Quantitative evaluation of the ClearSight pipeline.
 

@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 prepare_classifier_data.py — Organise datasets into the classifier directory
 structure expected by train_classifier.py.

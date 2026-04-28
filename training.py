@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 training.py — AOD-Net training on the RESIDE ITS dataset.
 

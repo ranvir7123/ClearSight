@@ -14,6 +14,8 @@ from config import (
     GAMMA_VALUE, TONE_MAP_GAMMA,
     BLEND_THRESHOLD, HAZARD_CLASSES,
 )
+from __future__ import annotations
+from typing import Optional
 from logger import get_logger
 
 logger = get_logger()
@@ -148,7 +150,7 @@ def apply_restoration(
     hazard: str,
     aodnet,
     device,
-    class_confidences: dict | None = None,
+    class_confidences: Optional[dict] = None,
 ) -> np.ndarray:
     """Route a frame to the correct restoration method based on hazard class.
 
