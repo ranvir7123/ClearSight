@@ -35,59 +35,17 @@ from preprocessing import load_aodnet, dehaze_frame
 from dcp import dehaze_frame_dcp
 from inference import load_yolo, run_inference, average_confidence, detections_by_class
 from enhancement import synthesise_fog, synthesise_rain, synthesise_snow
+from metrics import psnr, ssim, ciede2000, niqe, fade, evaluate_all
 from logger import get_logger, log_section
 
 logger = get_logger()
 
 # =============================================================================
-# PSNR / SSIM HELPERS
+# PSNR / SSIM HELPERS — delegated to metrics.py
 # =============================================================================
 
-def compute_psnr(img1: np.ndarray, img2: np.ndarray) -> float:
-    """Compute Peak Signal-to-Noise Ratio between two uint8 BGR images.
-
-    Args:
-        img1: First image (uint8, BGR).
-        img2: Second image (uint8, BGR) — same spatial size.
-
-    Returns:
-        PSNR in dB. Returns 100.0 if images are identical.
-    """
-    mse = np.mean((img1.astype(np.float64) - img2.astype(np.float64)) ** 2)
-    if mse == 0:
-        return 100.0
-    return float(20 * np.log10(255.0 / np.sqrt(mse)))
-
-
-def compute_ssim(img1: np.ndarray, img2: np.ndarray) -> float:
-    """Compute mean Structural Similarity Index (SSIM) between two BGR images.
-
-    Uses the standard SSIM formula per channel and averages across channels.
-
-    Args:
-        img1: First image (uint8, BGR).
-        img2: Second image (uint8, BGR).
-
-    Returns:
-        SSIM score in [-1, 1] (1.0 = perfect match).
-    """
-    C1, C2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
-    a = img1.astype(np.float64)
-    b = img2.astype(np.float64)
-    ssim_channels = []
-    for ch in range(3):
-        mu_a  = cv2.GaussianBlur(a[:, :, ch], (11, 11), 1.5)
-        mu_b  = cv2.GaussianBlur(b[:, :, ch], (11, 11), 1.5)
-        mu_ab = mu_a * mu_b
-        mu_a2 = mu_a ** 2
-        mu_b2 = mu_b ** 2
-        sig_a  = cv2.GaussianBlur(a[:, :, ch] ** 2, (11, 11), 1.5) - mu_a2
-        sig_b  = cv2.GaussianBlur(b[:, :, ch] ** 2, (11, 11), 1.5) - mu_b2
-        sig_ab = cv2.GaussianBlur(a[:, :, ch] * b[:, :, ch], (11, 11), 1.5) - mu_ab
-        num    = (2 * mu_ab + C1) * (2 * sig_ab + C2)
-        den    = (mu_a2 + mu_b2 + C1) * (sig_a + sig_b + C2)
-        ssim_channels.append(float(np.mean(num / (den + 1e-8))))
-    return float(np.mean(ssim_channels))
+compute_psnr = psnr
+compute_ssim  = ssim
 
 
 # =============================================================================
@@ -245,54 +203,116 @@ def _save_per_class_breakdown(results: dict) -> None:
 # PSNR / SSIM BENCHMARK
 # =============================================================================
 
-def run_psnr_benchmark(
+def run_full_metrics_benchmark(
     hazy_dir: str,
     clean_dir: str,
     aodnet,
     device: torch.device,
     max_images: int = 100,
 ) -> None:
-    """Compute PSNR and SSIM for DCP and AOD-Net on the test set.
+    """Compute all metrics for raw, DCP, AOD-Net, and FFA-Net (if available).
 
-    Requires clean reference images paired with hazy inputs (RESIDE ITS test).
+    Paired metrics (PSNR, SSIM, CIEDE2000) require clean references from ITS.
+    No-reference metrics (NIQE, FADE) run on RTTS without clean refs.
 
     Args:
         hazy_dir:   Directory of hazy test images.
-        clean_dir:  Directory of clean reference images.
+        clean_dir:  Directory of clean reference images (may not exist for RTTS).
         aodnet:     Loaded AODNet model.
         device:     torch.device.
-        max_images: Number of image pairs to evaluate.
+        max_images: Number of images to evaluate.
     """
     from training import _pair_images
-    pairs = _pair_images(hazy_dir, clean_dir)[:max_images]
 
-    if not pairs:
-        logger.error("No paired images found for PSNR benchmark.")
-        return
+    has_refs = os.path.isdir(clean_dir)
+    pairs = _pair_images(hazy_dir, clean_dir)[:max_images] if has_refs else []
+    hazy_only = []
+    if not has_refs or not pairs:
+        exts = ("*.png", "*.jpg", "*.jpeg")
+        for ext in exts:
+            hazy_only.extend(glob.glob(os.path.join(hazy_dir, ext)))
+        hazy_only = hazy_only[:max_images]
 
-    dcp_psnr, dcp_ssim = [], []
-    aod_psnr, aod_ssim = [], []
+    ffa_model = None
+    try:
+        from ffa_net import load_ffa, dehaze_frame_ffa
+        ffa_model = load_ffa(device)
+        logger.info("FFA-Net included in metrics benchmark.")
+    except FileNotFoundError:
+        logger.info("FFA-Net weights not found — skipping FFA from metrics.")
 
-    for hazy_path, clean_path in tqdm(pairs, desc="PSNR/SSIM"):
-        hazy  = cv2.imread(hazy_path)
-        clean = cv2.imread(clean_path)
-        if hazy is None or clean is None:
+    accum: dict[str, dict[str, list]] = {
+        m: {"psnr": [], "ssim": [], "ciede2000": [], "niqe": [], "fade": []}
+        for m in (["raw", "dcp", "aodnet"] + (["ffa"] if ffa_model else []))
+    }
+
+    sources = pairs if pairs else [(p, None) for p in hazy_only]
+    for hazy_path, clean_path in tqdm(sources, desc="Full Metrics"):
+        hazy = cv2.imread(hazy_path)
+        if hazy is None:
             continue
-        clean = cv2.resize(clean, (hazy.shape[1], hazy.shape[0]))
+        clean = cv2.imread(clean_path) if clean_path else None
+        if clean is not None:
+            clean = cv2.resize(clean, (hazy.shape[1], hazy.shape[0]))
 
-        dcp = dehaze_frame_dcp(hazy)
-        aod = dehaze_frame(aodnet, hazy, device)
+        candidates = {
+            "raw":    hazy,
+            "dcp":    dehaze_frame_dcp(hazy),
+            "aodnet": dehaze_frame(aodnet, hazy, device),
+        }
+        if ffa_model:
+            candidates["ffa"] = dehaze_frame_ffa(ffa_model, hazy, device)
 
-        dcp_psnr.append(compute_psnr(dcp, clean))
-        dcp_ssim.append(compute_ssim(dcp, clean))
-        aod_psnr.append(compute_psnr(aod, clean))
-        aod_ssim.append(compute_ssim(aod, clean))
+        for name, img in candidates.items():
+            m = evaluate_all(img, clean)
+            for k, v in m.items():
+                accum[name][k].append(v)
 
-    header = f"{'Method':<10} {'PSNR (dB)':>12} {'SSIM':>8}"
-    logger.info(header)
+    header = f"{'Method':<10} {'PSNR':>8} {'SSIM':>7} {'CIEDE':>8} {'NIQE':>8} {'FADE':>8}"
+    logger.info("\n" + header)
     logger.info("-" * len(header))
-    logger.info(f"{'DCP':<10} {np.mean(dcp_psnr):>12.3f} {np.mean(dcp_ssim):>8.4f}")
-    logger.info(f"{'AOD-Net':<10} {np.mean(aod_psnr):>12.3f} {np.mean(aod_ssim):>8.4f}")
+    for method, data in accum.items():
+        def avg(k): return f"{np.mean(v):.3f}" if (v := data[k]) else "  N/A "
+        logger.info(
+            f"{method:<10} {avg('psnr'):>8} {avg('ssim'):>7} "
+            f"{avg('ciede2000'):>8} {avg('niqe'):>8} {avg('fade'):>8}"
+        )
+
+    _save_metrics_radar(accum)
+
+
+def _save_metrics_radar(accum: dict) -> None:
+    """Save a radar/spider chart comparing all methods across all metrics."""
+    metric_keys = ["psnr", "ssim", "niqe", "fade"]
+    methods = list(accum.keys())
+    angles = np.linspace(0, 2 * np.pi, len(metric_keys), endpoint=False).tolist()
+    angles += angles[:1]
+
+    fig, ax = plt.subplots(figsize=(6, 6), subplot_kw=dict(polar=True))
+    colors = ["#e74c3c", "#3498db", "#2ecc71", "#f39c12"]
+
+    for (method, data), color in zip(accum.items(), colors):
+        vals = []
+        for k in metric_keys:
+            v = data.get(k, [])
+            vals.append(float(np.mean(v)) if v else 0.0)
+        vals_norm = [v / max(abs(v), 1e-6) for v in vals]
+        vals_norm += vals_norm[:1]
+        ax.plot(angles, vals_norm, "o-", linewidth=1.5, color=color, label=method)
+        ax.fill(angles, vals_norm, alpha=0.1, color=color)
+
+    ax.set_xticks(angles[:-1])
+    ax.set_xticklabels(metric_keys)
+    ax.set_title("Multi-Metric Comparison", pad=20)
+    ax.legend(loc="upper right", bbox_to_anchor=(1.3, 1.1))
+    plt.tight_layout()
+    out = os.path.join(TRAINING_GRAPHS_DIR, "metrics_radar.png")
+    plt.savefig(out, dpi=130)
+    plt.close()
+    logger.info(f"Radar chart → {out}")
+
+
+run_psnr_benchmark = run_full_metrics_benchmark
 
 
 # =============================================================================

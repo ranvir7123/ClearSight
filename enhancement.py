@@ -13,6 +13,7 @@ from config import (
     SNOW_NLM_H, SNOW_NLM_TEMPLATE, SNOW_NLM_SEARCH,
     GAMMA_VALUE, TONE_MAP_GAMMA,
     BLEND_THRESHOLD, HAZARD_CLASSES,
+    FOG_RESTORATION_MODEL,
 )
 from __future__ import annotations
 from typing import Optional
@@ -172,10 +173,44 @@ def apply_restoration(
     from preprocessing import dehaze_frame as aod_dehaze
     from dcp import dehaze_frame_dcp
 
+    def _fog_restore(frame: np.ndarray) -> np.ndarray:
+        """Route fog frames to the configured fog restoration model."""
+        model_choice = FOG_RESTORATION_MODEL
+        if model_choice == "ffa":
+            try:
+                from ffa_net import load_ffa, dehaze_frame_ffa
+                if not hasattr(_fog_restore, "_ffa"):
+                    _fog_restore._ffa = load_ffa(device)
+                return dehaze_frame_ffa(_fog_restore._ffa, frame, device)
+            except (FileNotFoundError, Exception):
+                pass
+        if model_choice == "cyclegan":
+            try:
+                from cyclegan_dehaze import load_cyclegan_generator, dehaze_frame_cyclegan
+                if not hasattr(_fog_restore, "_cgan"):
+                    _fog_restore._cgan = load_cyclegan_generator(device)
+                return dehaze_frame_cyclegan(_fog_restore._cgan, frame, device)
+            except (FileNotFoundError, Exception):
+                pass
+        if model_choice == "ensemble":
+            try:
+                from ffa_net import load_ffa, dehaze_frame_ffa
+                if not hasattr(_fog_restore, "_ffa"):
+                    _fog_restore._ffa = load_ffa(device)
+                aod_out = aod_dehaze(aodnet, frame, device)
+                ffa_out = dehaze_frame_ffa(_fog_restore._ffa, frame, device)
+                return cv2.addWeighted(aod_out, 0.4, ffa_out, 0.6, 0)
+            except (FileNotFoundError, Exception):
+                pass
+        if model_choice == "dcp":
+            from dcp import dehaze_frame_dcp
+            return dehaze_frame_dcp(frame)
+        return aod_dehaze(aodnet, frame, device)
+
     def _single(frame: np.ndarray, cls: str) -> np.ndarray:
         """Apply the restoration for one hazard class."""
         if cls == "fog":
-            return aod_dehaze(aodnet, frame, device)
+            return _fog_restore(frame)
         elif cls == "rain":
             return remove_rain(frame)
         elif cls == "snow":

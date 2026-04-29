@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ClearSight — A/B Comparison</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d0d1a; color: #eee; font-family: 'Segoe UI', sans-serif; }
+
+  header {
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    padding: 20px 40px;
+    border-bottom: 2px solid #00d4ff33;
+    display: flex; align-items: center; gap: 16px;
+  }
+  header h1 { font-size: 1.6rem; color: #00d4ff; letter-spacing: 2px; }
+  header p  { font-size: 0.85rem; color: #aaa; }
+
+  .controls {
+    padding: 16px 40px;
+    display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+    background: #111122;
+  }
+  .controls label { font-size: 0.85rem; color: #aaa; }
+  select, button {
+    background: #1a1a2e; color: #eee; border: 1px solid #00d4ff44;
+    padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 0.9rem;
+  }
+  button:hover { background: #00d4ff22; border-color: #00d4ff; }
+  .mode-btn.active { background: #00d4ff33; border-color: #00d4ff; color: #00d4ff; }
+
+  .arena {
+    position: relative; width: 100%; max-width: 1280px;
+    margin: 24px auto; border-radius: 12px; overflow: hidden;
+    border: 2px solid #00d4ff22;
+    background: #000;
+  }
+
+  .video-wrap {
+    position: relative; width: 100%; aspect-ratio: 16/9;
+    display: flex;
+  }
+
+  video {
+    width: 100%; height: 100%; object-fit: cover;
+    position: absolute; top: 0; left: 0;
+  }
+
+  #vid-without { z-index: 1; }
+  #vid-with    { z-index: 2; clip-path: inset(0 50% 0 0); }
+
+  .divider {
+    position: absolute; top: 0; left: 50%; width: 3px; height: 100%;
+    background: #00d4ff; z-index: 10; transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .divider-handle {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 36px; height: 36px; border-radius: 50%;
+    background: #00d4ff; display: flex; align-items: center; justify-content: center;
+    cursor: ew-resize; z-index: 11; font-size: 14px; color: #000; font-weight: bold;
+    box-shadow: 0 0 12px #00d4ff88;
+  }
+
+  .label {
+    position: absolute; top: 12px; padding: 4px 12px;
+    border-radius: 4px; font-size: 0.8rem; font-weight: 600;
+    z-index: 12; pointer-events: none;
+  }
+  .label-left  { left: 12px;  background: #e74c3ccc; }
+  .label-right { right: 12px; background: #2ecc71cc; }
+
+  .slider-row {
+    padding: 16px 40px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  input[type=range] {
+    flex: 1; -webkit-appearance: none; height: 4px;
+    background: linear-gradient(to right, #e74c3c, #2ecc71);
+    border-radius: 2px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px;
+    border-radius: 50%; background: #00d4ff; cursor: pointer;
+    box-shadow: 0 0 6px #00d4ff88;
+  }
+
+  .stats {
+    display: flex; gap: 24px; padding: 12px 40px;
+    background: #111122; border-top: 1px solid #00d4ff11;
+  }
+  .stat { text-align: center; }
+  .stat .val { font-size: 1.3rem; color: #00d4ff; font-weight: bold; }
+  .stat .lbl { font-size: 0.7rem; color: #888; text-transform: uppercase; }
+
+  footer {
+    text-align: center; padding: 20px; color: #444; font-size: 0.75rem;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>⚡ CLEARSIGHT</h1>
+    <p>Adaptive defogging pipeline — drag the slider to compare</p>
+  </div>
+</header>
+
+<div class="controls">
+  <label>Pair:</label>
+  <select id="pair-select" onchange="loadPair()"><option>Loading…</option></select>
+  <button class="mode-btn active" id="btn-wipe" onclick="setMode('wipe')">Wipe</button>
+  <button class="mode-btn" id="btn-side" onclick="setMode('side')">Side-by-side</button>
+  <button onclick="togglePlay()">⏯ Play / Pause</button>
+  <button onclick="syncSeek(0)">⏮ Restart</button>
+</div>
+
+<div class="arena" id="arena">
+  <div class="video-wrap" id="vwrap">
+    <video id="vid-without" loop muted playsinline></video>
+    <video id="vid-with"    loop muted playsinline></video>
+    <div class="divider" id="divider">
+      <div class="divider-handle">⟺</div>
+    </div>
+    <span class="label label-left">Original</span>
+    <span class="label label-right">ClearSight</span>
+  </div>
+</div>
+
+<div class="slider-row">
+  <span style="font-size:0.8rem;color:#888">Original</span>
+  <input type="range" id="wipe-slider" min="0" max="100" value="50" oninput="onSlider(this.value)">
+  <span style="font-size:0.8rem;color:#888">ClearSight</span>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="val" id="s-pos">50%</div><div class="lbl">Wipe Position</div></div>
+  <div class="stat"><div class="val" id="s-time">0:00</div><div class="lbl">Timestamp</div></div>
+  <div class="stat"><div class="val" id="s-mode">WIPE</div><div class="lbl">Mode</div></div>
+</div>
+
+<footer>ClearSight — Edge AI Defogging on NVIDIA Jetson Nano</footer>
+
+<script>
+let mode = 'wipe';
+let playing = false;
+const vWith    = document.getElementById('vid-with');
+const vWithout = document.getElementById('vid-without');
+
+async function loadPair() {
+  const sel = document.getElementById('pair-select');
+  const pairs = await fetch('/api/files').then(r => r.json());
+  sel.innerHTML = '';
+  if (!pairs.length) { sel.innerHTML = '<option>No videos found</option>'; return; }
+  pairs.forEach((p, i) => {
+    const o = document.createElement('option'); o.value = i; o.text = p.label; sel.appendChild(o);
+  });
+  const p = pairs[0];
+  vWithout.src = '/outputs/' + p.without;
+  vWith.src    = '/outputs/' + p.with;
+  [vWith, vWithout].forEach(v => { v.load(); v.currentTime = 0; });
+}
+
+function onSlider(val) {
+  const pct = 100 - val;
+  vWith.style.clipPath = `inset(0 ${pct}% 0 0)`;
+  document.getElementById('divider').style.left = val + '%';
+  document.getElementById('s-pos').textContent = val + '%';
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-' + m).classList.add('active');
+  document.getElementById('s-mode').textContent = m.toUpperCase();
+  if (m === 'side') {
+    vWith.style.clipPath = 'none';
+    vWith.style.width = '50%'; vWith.style.left = '50%';
+    vWithout.style.width = '50%';
+    document.getElementById('divider').style.display = 'none';
+  } else {
+    vWith.style.width = '100%'; vWith.style.left = '0';
+    vWithout.style.width = '100%';
+    document.getElementById('divider').style.display = 'block';
+    onSlider(document.getElementById('wipe-slider').value);
+  }
+}
+
+function togglePlay() {
+  if (vWith.paused) { vWith.play(); vWithout.play(); playing = true; }
+  else              { vWith.pause(); vWithout.pause(); playing = false; }
+}
+
+function syncSeek(t) {
+  vWith.currentTime = t; vWithout.currentTime = t;
+}
+
+vWith.addEventListener('timeupdate', () => {
+  const t = vWith.currentTime;
+  const m = Math.floor(t / 60), s = Math.floor(t % 60);
+  document.getElementById('s-time').textContent = m + ':' + String(s).padStart(2, '0');
+  if (Math.abs(vWith.currentTime - vWithout.currentTime) > 0.1)
+    vWithout.currentTime = vWith.currentTime;
+});
+
+// Drag divider
+const divHandle = document.querySelector('.divider-handle');
+let dragging = false;
+divHandle.addEventListener('mousedown', () => dragging = true);
+document.addEventListener('mouseup',   () => dragging = false);
+document.addEventListener('mousemove', e => {
+  if (!dragging || mode !== 'wipe') return;
+  const rect = document.getElementById('vwrap').getBoundingClientRect();
+  const pct  = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+  document.getElementById('wipe-slider').value = pct;
+  onSlider(pct);
+});
+
+loadPair();
+onSlider(50);
+</script>
+</body>
+</html>

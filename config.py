@@ -14,6 +14,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Model weights
 AODNET_WEIGHTS      = os.path.join(BASE_DIR, "models", "aodnet_weights.pth")
+FFA_WEIGHTS         = os.path.join(BASE_DIR, "models", "ffa_weights.pth")
+CYCLEGAN_G_WEIGHTS  = os.path.join(BASE_DIR, "models", "cyclegan_g_h2c.pth")
 CLASSIFIER_WEIGHTS  = os.path.join(BASE_DIR, "models", "classifier_weights.pth")
 YOLO_WEIGHTS        = os.path.join(BASE_DIR, "models", "yolov8n.pt")
 
@@ -93,6 +95,38 @@ CLASSIFIER_EPOCHS     = 30
 CLASSIFIER_BATCH_SIZE = 32
 CLASSIFIER_LR         = 0.001
 CLASSIFIER_SAVE_EVERY = 5
+
+# =============================================================================
+# FFA-NET TRAINING
+# =============================================================================
+
+FFA_EPOCHS      = 40
+FFA_BATCH_SIZE  = 4
+FFA_LR          = 1e-4
+FFA_NUM_GROUPS  = 3
+FFA_NUM_BLOCKS  = 4
+FFA_CHANNELS    = 64
+FFA_IMAGE_SIZE  = (256, 256)
+FFA_SAVE_EVERY  = 10
+
+# =============================================================================
+# CYCLEGAN TRAINING
+# =============================================================================
+
+CYCLEGAN_EPOCHS     = 30
+CYCLEGAN_BATCH_SIZE = 2
+CYCLEGAN_LR         = 2e-4
+CYCLEGAN_IMAGE_SIZE = (256, 256)
+CYCLEGAN_SAVE_EVERY = 5
+
+# =============================================================================
+# FOG RESTORATION MODEL SELECTION
+# =============================================================================
+
+# Which model to use for fog when routing is enabled.
+# Options: "aodnet", "ffa", "cyclegan", "dcp", "ensemble"
+# "ensemble" blends aodnet + ffa weighted by classifier confidence
+FOG_RESTORATION_MODEL = "ffa"
 
 # =============================================================================
 # DARK CHANNEL PRIOR (DCP) — classical baseline
